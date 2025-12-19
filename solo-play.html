@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UMG - Solo Play</title>
+    
+    <!-- Silksong Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Spectral:wght@300;400&display=swap" rel="stylesheet">
+    
+    <!-- CSS Files -->
+    <link rel="stylesheet" href="/css/main.css">
+    <link rel="stylesheet" href="/css/game.css">
+    <link rel="stylesheet" href="/css/modals.css">
+    
+    <style>
+        /* Fullscreen map styles */
+        .fullscreen-map-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: #0a0a0a;
+            z-index: 5;
+        }
+
+        #fullscreenMapCanvas {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            cursor: grab;
+            image-rendering: pixelated;
+        }
+
+        #fullscreenMapCanvas:active {
+            cursor: grabbing;
+        }
+
+        /* Instructions overlay */
+        .instructions-overlay {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 100;
+            pointer-events: none;
+        }
+
+        .instruction-step {
+            background: rgba(0, 0, 0, 0.9);
+            border: 2px solid #8a7a5e;
+            padding: 20px 30px;
+            margin-bottom: 15px;
+            border-radius: 0;
+            box-shadow: 
+                inset 0 0 30px rgba(0, 0, 0, 0.5),
+                0 0 30px rgba(138, 122, 94, 0.5);
+            opacity: 0;
+            transform: translateX(100px);
+            transition: all 0.8s ease;
+            max-width: 400px;
+        }
+
+        .instruction-step.visible {
+            opacity: 1;
+            transform: translateX(0);
+        }
+
+        .instruction-step.completed {
+            opacity: 0.5;
+            border-color: #27ae60;
+        }
+
+        .instruction-number {
+            display: inline-block;
+            width: 30px;
+            height: 30px;
+            background: #8a7a5e;
+            color: #0a0a0a;
+            text-align: center;
+            line-height: 30px;
+            font-family: 'Cinzel', serif;
+            font-weight: bold;
+            margin-right: 15px;
+            font-size: 16px;
+        }
+
+        .instruction-text {
+            display: inline;
+            font-family: 'Spectral', serif;
+            font-size: 16px;
+            color: #f4e4c1;
+            letter-spacing: 1px;
+        }
+
+        /* Zoom controls */
+        .zoom-controls {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .zoom-btn {
+            width: 50px;
+            height: 50px;
+            background: rgba(0, 0, 0, 0.8);
+            border: 2px solid #8a7a5e;
+            color: #f4e4c1;
+            font-size: 24px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .zoom-btn:hover {
+            border-color: #f4e4c1;
+            background: rgba(0, 0, 0, 0.95);
+            transform: scale(1.1);
+        }
+
+        .zoom-level {
+            position: fixed;
+            bottom: 140px;
+            right: 30px;
+            z-index: 100;
+            background: rgba(0, 0, 0, 0.8);
+            border: 2px solid #8a7a5e;
+            padding: 10px 15px;
+            font-family: 'Cinzel', serif;
+            font-size: 14px;
+            color: #f4e4c1;
+        }
+
+        /* Territory hover info */
+        .territory-tooltip {
+            position: fixed;
+            background: rgba(0, 0, 0, 0.95);
+            border: 2px solid #8a7a5e;
+            padding: 15px 20px;
+            pointer-events: none;
+            z-index: 1000;
+            display: none;
+            box-shadow: 0 0 30px rgba(138, 122, 94, 0.5);
+        }
+
+        .territory-tooltip.visible {
+            display: block;
+        }
+
+        .territory-tooltip h4 {
+            font-family: 'Cinzel', serif;
+            font-size: 18px;
+            color: #f4e4c1;
+            margin-bottom: 10px;
+        }
+
+        .territory-tooltip p {
+            font-family: 'Spectral', serif;
+            font-size: 14px;
+            color: #d4c4a8;
+            margin: 5px 0;
+        }
+
+        /* Setup complete overlay */
+        .setup-complete-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0, 0, 0, 0.95);
+            z-index: 200;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .setup-complete-overlay.active {
+            display: flex;
+        }
+
+        .minimap-preview {
+            position: fixed;
+            bottom: 30px;
+            left: 30px;
+            width: 250px;
+            height: 150px;
+            background: rgba(0, 0, 0, 0.8);
+            border: 2px solid #8a7a5e;
+            z-index: 100;
+        }
+
+        #minimapCanvas {
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+    <!-- Background Canvas -->
+    <canvas id="bgCanvas"></canvas>
+    
+    <!-- Vignette -->
+    <div class="vignette"></div>
+
+    <!-- SETUP PHASE: Fullscreen Map Territory Selection -->
+    <div id="setupPhase" class="setup-phase">
+        <!-- Fullscreen Map Container -->
+        <div class="fullscreen-map-container">
+            <canvas id="fullscreenMapCanvas"></canvas>
+        </div>
+
+        <!-- Instructions Overlay (Top Right) -->
+        <div class="instructions-overlay">
+            <div class="instruction-step" id="instruction1">
+                <span class="instruction-number">1</span>
+                <span class="instruction-text">Use scroll wheel to zoom in and out</span>
+            </div>
+            <div class="instruction-step" id="instruction2">
+                <span class="instruction-number">2</span>
+                <span class="instruction-text">Click and drag to pan the map</span>
+            </div>
+            <div class="instruction-step" id="instruction3">
+                <span class="instruction-number">3</span>
+                <span class="instruction-text">Select a small green territory to start</span>
+            </div>
+        </div>
+
+        <!-- Zoom Controls -->
+        <div class="zoom-controls">
+            <button class="zoom-btn" onclick="zoomIn()">+</button>
+            <button class="zoom-btn" onclick="zoomOut()">−</button>
+        </div>
+
+        <div class="zoom-level">
+            Zoom: <span id="zoomDisplay">100%</span>
+        </div>
+
+        <!-- Minimap -->
+        <div class="minimap-preview">
+            <canvas id="minimapCanvas"></canvas>
+        </div>
+
+        <!-- Territory Tooltip -->
+        <div class="territory-tooltip" id="territoryTooltip">
+            <h4 id="tooltipTitle">Territory Name</h4>
+            <p id="tooltipTerrain">Terrain: Grassland</p>
+            <p id="tooltipSize">Size: Small</p>
+            <p id="tooltipInfo">Click to select</p>
+        </div>
+
+        <!-- Setup Complete Overlay -->
+        <div class="setup-complete-overlay" id="setupCompleteOverlay">
+            <div class="setup-container">
+                <h1 class="page-title">Name Your Nation</h1>
+                
+                <div class="form-group">
+                    <label for="nationName">Nation Name</label>
+                    <input type="text" id="nationName" placeholder="Enter your nation's name" maxlength="30">
+                </div>
+
+                <div class="form-group">
+                    <label for="nationDesc">Nation Description</label>
+                    <textarea id="nationDesc" placeholder="Describe your nation's culture, values, and goals. This will influence your storyline, AI interactions, and available tasks." rows="5"></textarea>
+                    <small>The AI will use this to create personalized events and diplomatic interactions</small>
+                </div>
+
+                <button class="btn btn-primary" onclick="beginJourney()">Begin Your Journey</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- GAME PHASE: Main Game Screen -->
+    <div id="gamePhase" class="game-phase" style="display: none;">
+        <!-- Top Bar -->
+        <div class="top-bar">
+            <div class="nation-info">
+                <h2 id="nationNameDisplay">Your Nation</h2>
+                <span id="gameTime">Day 1</span>
+            </div>
+            <button class="btn-icon" onclick="openSettings()" title="Settings">⚙️</button>
+        </div>
+
+        <!-- Main Game Container -->
+        <div class="game-container">
+            <!-- Left Sidebar: Stats & Info -->
+            <div class="left-sidebar">
+                <div class="stats-panel">
+                    <h3>Statistics</h3>
+                    <div class="stat-item">
+                        <span class="stat-label">💰 Money</span>
+                        <span class="stat-value" id="money">$5,000</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">👥 Population</span>
+                        <span class="stat-value" id="population">10,000</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">🗺️ Territories</span>
+                        <span class="stat-value" id="territories">1</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">⚔️ Military</span>
+                        <span class="stat-value" id="military">20</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">🤝 Allies</span>
+                        <span class="stat-value" id="allies">0</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-label">⚡ Income/Day</span>
+                        <span class="stat-value" id="income">+$500</span>
+                    </div>
+                </div>
+
+                <!-- AI Nations List -->
+                <div class="nations-panel">
+                    <h3>Nations</h3>
+                    <div id="nationsList"></div>
+                </div>
+
+                <!-- Event Log -->
+                <div class="events-panel">
+                    <h3>Recent Events</h3>
+                    <div id="eventLog"></div>
+                </div>
+            </div>
+
+            <!-- Center: Game Map -->
+            <div class="game-map-container">
+                <div class="game-map" id="gameMap">
+                    <!-- Map territories rendered here -->
+                </div>
+                
+                <!-- Map Legend -->
+                <div class="map-legend">
+                    <div><span class="legend-color player"></span> Your Territory</div>
+                    <div><span class="legend-color ally"></span> Allied</div>
+                    <div><span class="legend-color enemy"></span> At War</div>
+                    <div><span class="legend-color neutral"></span> Neutral</div>
+                    <div><span class="legend-color unclaimed"></span> Unclaimed</div>
+                </div>
+            </div>
+
+            <!-- Right Sidebar: Actions -->
+            <div class="right-sidebar">
+                <div class="actions-panel">
+                    <h3>Actions</h3>
+                    <div class="actions-grid">
+                        <button class="action-btn" onclick="openModal('inventModal')" title="Create new inventions">
+                            <span class="action-icon">💡</span>
+                            <span>Invent</span>
+                        </button>
+                        <button class="action-btn" onclick="openModal('createModal')" title="Build structures">
+                            <span class="action-icon">🏗️</span>
+                            <span>Create</span>
+                        </button>
+                        <button class="action-btn" onclick="openModal('warModal')" title="Declare war">
+                            <span class="action-icon">⚔️</span>
+                            <span>War</span>
+                        </button>
+                        <button class="action-btn" onclick="openModal('upgradeModal')" title="Upgrade systems">
+                            <span class="action-icon">⬆️</span>
+                            <span>Upgrade</span>
+                        </button>
+                        <button class="action-btn" onclick="openModal('tasksModal')" title="View quests">
+                            <span class="action-icon">📋</span>
+                            <span>Tasks</span>
+                        </button>
+                        <button class="action-btn" onclick="openModal('allyModal')" title="Form alliances">
+                            <span class="action-icon">🤝</span>
+                            <span>Ally</span>
+                        </button>
+                        <button class="action-btn" onclick="openModal('tradeModal')" title="Trade resources">
+                            <span class="action-icon">📦</span>
+                            <span>Trade</span>
+                        </button>
+                        <button class="action-btn" onclick="expandLand()" title="Expand borders">
+                            <span class="action-icon">🗺️</span>
+                            <span>Expand</span>
+                        </button>
+                        <button class="action-btn" onclick="openModal('chatModal')" title="Diplomacy">
+                            <span class="action-icon">💬</span>
+                            <span>Chat</span>
+                        </button>
+                        <button class="action-btn" onclick="openModal('statsModal')" title="Detailed stats">
+                            <span class="action-icon">📊</span>
+                            <span>Stats</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Inventions List -->
+                <div class="inventions-panel">
+                    <h3>Your Inventions</h3>
+                    <div id="inventionsList">
+                        <p class="empty-text">No inventions yet</p>
+                    </div>
+                </div>
+
+                <!-- Structures List -->
+                <div class="structures-panel">
+                    <h3>Structures</h3>
+                    <div id="structuresList">
+                        <p class="empty-text">No structures built</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODALS (same as before) -->
+    
+    <!-- Invent Modal -->
+    <div id="inventModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeModal('inventModal')">&times;</span>
+            <h2>💡 Invent Technology</h2>
+            <p>Describe what you want to invent. The AI will evaluate its impact on your nation.</p>
+            <textarea id="inventInput" placeholder="Example: 'A faster farming tool that increases crop yield' or 'Advanced naval weaponry for sea battles'"></textarea>
+            <div class="chat-box" id="inventChat"></div>
+            <button class="btn btn-primary" onclick="submitInvention()">Submit Invention</button>
+        </div>
+    </div>
+
+    <!-- Create Modal -->
+    <div id="createModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeModal('createModal')">&times;</span>
+            <h2>🏗️ Build Structures</h2>
+            <div id="structureOptions"></div>
+        </div>
+    </div>
+
+    <!-- War Modal -->
+    <div id="warModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeModal('warModal')">&times;</span>
+            <h2>⚔️ Declare War</h2>
+            <div class="form-group">
+                <label>Select Target Nation</label>
+                <select id="warTarget"></select>
+            </div>
+            <div class="form-group">
+                <label>Declaration Message</label>
+                <textarea id="warMessage" placeholder="Write your declaration of war..."></textarea>
+            </div>
+            <button class="btn btn-danger" onclick="declareWar()">Declare War</button>
+        </div>
+    </div>
+
+    <!-- Upgrade Modal -->
+    <div id="upgradeModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeModal('upgradeModal')">&times;</span>
+            <h2>⬆️ Upgrades</h2>
+            <div id="upgradeList"></div>
+        </div>
+    </div>
+
+    <!-- Tasks Modal -->
+    <div id="tasksModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeModal('tasksModal')">&times;</span>
+            <h2>📋 Available Tasks</h2>
+            <div id="tasksList"></div>
+        </div>
+    </div>
+
+    <!-- Alliance Modal -->
+    <div id="allyModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeModal('allyModal')">&times;</span>
+            <h2>🤝 Form Alliance</h2>
+            <div class="form-group">
+                <label>Select Nation</label>
+                <select id="allyTarget"></select>
+            </div>
+            <div class="form-group">
+                <label>Alliance Proposal</label>
+                <textarea id="allyMessage" placeholder="Propose an alliance..."></textarea>
+            </div>
+            <button class="btn btn-success" onclick="proposeAlliance()">Propose Alliance</button>
+        </div>
+    </div>
+
+    <!-- Trade Modal -->
+    <div id="tradeModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeModal('tradeModal')">&times;</span>
+            <h2>📦 Trade</h2>
+            <div class="form-group">
+                <label>Select Trading Partner</label>
+                <select id="tradeTarget"></select>
+            </div>
+            <div class="form-group">
+                <label>What You're Offering</label>
+                <textarea id="tradeOffer" placeholder="e.g., '$5000 and iron resources'"></textarea>
+            </div>
+            <div class="form-group">
+                <label>What You Want</label>
+                <textarea id="tradeRequest" placeholder="e.g., 'Food supplies and military support'"></textarea>
+            </div>
+            <button class="btn btn-primary" onclick="proposeTrade()">Propose Trade</button>
+        </div>
+    </div>
+
+    <!-- Chat Modal -->
+    <div id="chatModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeModal('chatModal')">&times;</span>
+            <h2>💬 Diplomacy Chat</h2>
+            <div class="form-group">
+                <label>Select Nation</label>
+                <select id="chatTarget"></select>
+            </div>
+            <div class="chat-box" id="diplomacyChat"></div>
+            <div class="form-group">
+                <input type="text" id="chatInput" placeholder="Send a diplomatic message...">
+                <button class="btn btn-primary" onclick="sendChat()">Send</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Stats Modal -->
+    <div id="statsModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeModal('statsModal')">&times;</span>
+            <h2>📊 Detailed Statistics</h2>
+            <div id="detailedStats"></div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeModal('settingsModal')">&times;</span>
+            <h2>⚙️ Settings</h2>
+            <div class="form-group">
+                <label>Music Volume</label>
+                <input type="range" id="musicVolume" min="0" max="100" value="30">
+            </div>
+            <div class="form-group">
+                <label>Sound Effects Volume</label>
+                <input type="range" id="sfxVolume" min="0" max="100" value="70">
+            </div>
+            <button class="btn btn-danger" onclick="quitGame()">Quit to Menu</button>
+        </div>
+    </div>
+
+    <!-- AUDIO ELEMENTS -->
+    <audio id="bgMusic" loop>
+        <!-- <source src="audio/game-music.mp3" type="audio/mpeg"> -->
+    </audio>
+
+    <audio id="clickSound">
+        <!-- <source src="audio/click.mp3" type="audio/mpeg"> -->
+    </audio>
+
+    <audio id="hoverSound">
+        <!-- <source src="audio/hover.mp3" type="audio/mpeg"> -->
+    </audio>
+
+    <audio id="warSound">
+        <!-- <source src="audio/war-sound.mp3" type="audio/mpeg"> -->
+    </audio>
+
+    <audio id="upgradeSound">
+        <!-- <source src="audio/upgrade-sound.mp3" type="audio/mpeg"> -->
+    </audio>
+
+    <audio id="taskCompleteSound">
+        <!-- <source src="audio/task-complete.mp3" type="audio/mpeg"> -->
+    </audio>
+
+    <audio id="notificationSound">
+        <!-- <source src="audio/notification.mp3" type="audio/mpeg"> -->
+    </audio>
+
+    <!-- JavaScript Files -->
+    <script src="/js/main.js"></script>
+    <script src="/js/game-state.js"></script>
+    <script src="/js/map-generator.js"></script>
+    <script src="/js/ai-nations.js"></script>
+    <script src="/js/solo-play.js"></script>
+    
+    <!-- Action Scripts -->
+    <script src="/js/actions/invent.js"></script>
+    <script src="/js/actions/create.js"></script>
+    <script src="/js/actions/war.js"></script>
+    <script src="/js/actions/trade.js"></script>
+    <script src="/js/actions/alliance.js"></script>
+    <script src="/js/actions/expand.js"></script>
+    <script src="/js/actions/chat.js"></script>
+    
+    <!-- System Scripts -->
+    <script src="/js/upgrades.js"></script>
+    <script src="/js/tasks.js"></script>
+    <script src="/js/economy.js"></script>
+</body>
+</html>
